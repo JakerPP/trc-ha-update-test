@@ -1,6 +1,6 @@
 name: "TRC HA Update Test"
 description: "Inert Supervisor update test fixture"
-version: "0.1.11"
+version: "0.1.11.1"
 slug: trc_update_fixture
 arch:
   - amd64
