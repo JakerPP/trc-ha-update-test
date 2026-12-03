@@ -1,0 +1,49 @@
+name: Isolated update fixture verification
+on:
+  push:
+    paths:
+      - '.github/workflows/fixture-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Build the two exact fixture revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --no-tags https://github.com/JakerPP/trc-ha-update-test.git fixture
+          git -C fixture worktree add --detach "$RUNNER_TEMP/old" c0da46da37b1a80d1d8c7d325b26945486c2ad66
+          git -C fixture worktree add --detach "$RUNNER_TEMP/new" 6761e22ed07f18a73aba33c32cfcb816f3c74bc8
+          diff -u "$RUNNER_TEMP/old/trc_update_fixture/run.sh" "$RUNNER_TEMP/new/trc_update_fixture/run.sh"
+          diff -u "$RUNNER_TEMP/old/trc_update_fixture/Dockerfile" "$RUNNER_TEMP/new/trc_update_fixture/Dockerfile"
+          sed 's/version: "0.1.11"/version: "0.1.11.1"/' "$RUNNER_TEMP/old/trc_update_fixture/config.yaml" | diff -u - "$RUNNER_TEMP/new/trc_update_fixture/config.yaml"
+          docker build --tag fixture-old "$RUNNER_TEMP/old/trc_update_fixture"
+          docker build --tag fixture-new "$RUNNER_TEMP/new/trc_update_fixture"
+      - name: Verify persistent data survives replacement
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker rm -f fixture-old-run fixture-new-run >/dev/null 2>&1 || true; docker volume rm fixture-data >/dev/null 2>&1 || true' EXIT
+          docker volume create fixture-data
+          docker run -d --name fixture-old-run --network none --mount source=fixture-data,target=/data fixture-old
+          for i in {1..20}; do
+            if docker logs fixture-old-run 2>&1 | grep -Fx '0.1.11'; then break; fi
+            sleep 1
+          done
+          docker logs fixture-old-run 2>&1 | grep -Fx '0.1.11'
+          docker exec fixture-old-run sh -c 'test "$(cat /data/update-test-marker)" = fixture-data'
+          docker exec fixture-old-run sh -c 'printf "%s\n" unique-preservation-check > /data/update-test-marker'
+          docker rm -f fixture-old-run
+          docker run -d --name fixture-new-run --network none --mount source=fixture-data,target=/data fixture-new
+          for i in {1..20}; do
+            if docker logs fixture-new-run 2>&1 | grep -Fx '0.1.11.1 TEST'; then break; fi
+            sleep 1
+          done
+          docker logs fixture-new-run 2>&1 | grep -Fx '0.1.11.1 TEST'
+          docker exec fixture-new-run sh -c 'test "$(cat /data/update-test-marker)" = unique-preservation-check'
+          echo "PASS: version marker and persistent data verified"
+          echo "This is a container-level test, not a live Supervisor update."
