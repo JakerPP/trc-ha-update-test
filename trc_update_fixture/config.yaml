@@ -1,0 +1,14 @@
+name: "TRC HA Update Test"
+description: "Inert Supervisor update test fixture"
+version: "0.1.11"
+slug: trc_update_fixture
+arch:
+  - amd64
+startup: application
+boot: manual
+init: false
+host_network: false
+hassio_api: false
+homeassistant_api: false
+options: {}
+schema: {}
